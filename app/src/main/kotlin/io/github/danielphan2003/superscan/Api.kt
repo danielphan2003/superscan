@@ -29,6 +29,7 @@ data class Check(
     val what: String,
 )
 data class Note(val at: String, val text: String)
+data class QuickPair(val code: String, val secret: String, val expiresAt: String)
 data class Incident(
     val id: Int,
     val title: String,
@@ -82,6 +83,16 @@ class Api(private val server: String, private val token: String? = null) {
     suspend fun pair(code: String): String =
         call("POST", "/api/pair", JSONObject().put("code", code.trim()).put("device", "${Build.MANUFACTURER} ${Build.MODEL}"))
             .getString("token")
+
+    suspend fun startQuickPair(): QuickPair {
+        val j = call("POST", "/api/pair/start", JSONObject().put("device", "${Build.MANUFACTURER} ${Build.MODEL}"))
+        return QuickPair(j.getString("code"), j.getString("secret"), j.getString("expiresAt"))
+    }
+
+    suspend fun pollQuickPair(secret: String): Pair<String, String?> {
+        val j = call("POST", "/api/pair/poll", JSONObject().put("secret", secret))
+        return j.getString("status") to j.optStringOrNull("token")
+    }
 
     suspend fun sendSubscription(endpoint: String, p256dh: String, auth: String) {
         call("POST", "/api/subscription", JSONObject().put("endpoint", endpoint).put("p256dh", p256dh).put("auth", auth))
