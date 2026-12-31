@@ -37,7 +37,8 @@ data class Incident(
     val checks: List<String>,
     val notes: List<Note>,
 )
-data class Status(val name: String, val now: String, val checks: List<Check>, val incidents: List<Incident>)
+data class Notification(val id: Int, val at: String, val title: String, val body: String, val kind: String, val incident: Int?)
+data class Status(val name: String, val now: String, val checks: List<Check>, val incidents: List<Incident>, val notifications: List<Notification>)
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
@@ -103,6 +104,9 @@ class Api(private val server: String, private val token: String? = null) {
         return Status(
             name = j.optString("name"),
             now = j.optString("now"),
+            notifications = j.optJSONArray("notifications")?.objects()?.map {
+                Notification(it.getInt("id"), it.getString("at"), it.getString("title"), it.getString("body"), it.getString("kind"), it.optIntOrNull("incident"))
+            }.orEmpty(),
             checks = j.getJSONArray("checks").objects().map {
                 Check(
                     id = it.getString("id"),

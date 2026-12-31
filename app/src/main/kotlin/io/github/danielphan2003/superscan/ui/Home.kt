@@ -259,6 +259,23 @@ fun HomeScreen(
                         }
                     }
                 }
+                item(key = "notifications") {
+                    SectionHeader("Notifications")
+                    if (s.notifications.isEmpty()) {
+                        Text("No notifications yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        FlatCard {
+                            s.notifications.forEachIndexed { index, notification ->
+                                if (index > 0) InsetDivider()
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    Text(notification.title, style = MaterialTheme.typography.titleSmall)
+                                    if (notification.body.isNotEmpty()) Text(notification.body, style = MaterialTheme.typography.bodyMedium)
+                                    Text(clock(notification.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

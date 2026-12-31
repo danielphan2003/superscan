@@ -42,8 +42,8 @@ android {
         applicationId = "io.github.danielphan2003.superscan"
         minSdk = 33
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     buildFeatures {
