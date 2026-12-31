@@ -11,8 +11,9 @@ activated tower.
 
 ## What it does
 
-- **Pairing:** enter the monitor's address and a one-time pairing code. The
-  monitor gives this device its own token, and the app registers with your
+- **Pairing:** enter the monitor's address and get a Quick Connect code, then
+  approve it on a signed-in status page. A one-time recovery code also works.
+  The monitor gives this device its own token, and the app registers with your
   UnifiedPush distributor and hands the monitor its push endpoint. The
   monitor confirms with an "Alerts are on" notification. Superscan asks for
   the notification permission before pairing, so that one is not lost.
@@ -39,12 +40,15 @@ that are not encrypted for the app are dropped.
 ## The monitor's API
 
 Any server can be a Superscan monitor by answering these JSON routes over
-HTTPS. All but the first two take `Authorization: Bearer <device token>`.
+HTTPS. Device management routes take `Authorization: Bearer <device token>`;
+info and pairing routes are available before pairing.
 
 | Route | Does |
 | --- | --- |
 | `GET /api/info` | `{"name", "vapid"}`: the monitor's name and VAPID public key (base64url, uncompressed P-256) |
 | `POST /api/pair` | `{"code", "device"}` → `{"token"}` |
+| `POST /api/pair/start` | `{"device"}` → five-minute `{"code", "secret", "expiresAt"}`; approve the code on a signed-in status page |
+| `POST /api/pair/poll` | `{"secret"}` → `{"status"}` (`pending`, `expired`, or `approved` with a one-time `token`) |
 | `POST /api/subscription` | `{"endpoint", "p256dh", "auth"}`: where and how to push to this device |
 | `GET /api/status` | `{"name", "now", "checks": [...], "incidents": [{"id", "title", "started", "ended", "checks", "notes": [{"at", "text"}]}]}`; each check is `{"id", "name", "group", "status", "note", "what", "ms", "avgMs", "uptime", "days": [{"day", "ok", "fail"}], "lastFail"}`: `status` is `ok`, `warn`, `down` or `unknown`; `group` is `site`, `gated`, `mail` or `monitor`; `what` describes the check; `ms` is the last response time and `avgMs` the 30-day average (or `null`); `uptime` is the 30-day share of passing runs in percent; `days` are the last 30 UTC days, oldest first |
 | `POST /api/test` | pushes a test alert to this device |

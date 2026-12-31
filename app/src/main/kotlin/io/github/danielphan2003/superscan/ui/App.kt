@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -70,9 +71,12 @@ import androidx.core.content.ContextCompat
 import io.github.danielphan2003.superscan.Api
 import io.github.danielphan2003.superscan.Events
 import io.github.danielphan2003.superscan.R
+import io.github.danielphan2003.superscan.QuickPair
 import io.github.danielphan2003.superscan.Store
 import io.github.danielphan2003.superscan.registerPush
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import org.unifiedpush.android.connector.UnifiedPush
 
 /** Where the user is: a small back stack instead of a navigation library. */
@@ -171,10 +175,69 @@ private fun SetupScreen(activity: ComponentActivity, onPaired: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var quick by remember { mutableStateOf<QuickPair?>(null) }
+    var quickName by remember { mutableStateOf("") }
+    var quickVapid by remember { mutableStateOf<String?>(null) }
     val distributors = remember { UnifiedPush.getDistributors(context).filter { it != context.packageName } }
     // Debug builds may also talk to a monitor on the emulator's host (wrangler dev).
     val secure = server.startsWith("https://") || (io.github.danielphan2003.superscan.BuildConfig.DEBUG && server.startsWith("http://10.0.2.2"))
     val ready = !busy && secure && server.length > 9 && code.replace("-", "").length >= 6
+
+    fun finishPair(target: String, token: String) {
+        val store = Store(context)
+        store.server = target.trimEnd('/')
+        store.token = token
+        store.monitorName = quickName
+        store.endpointSent = false
+        runCatching { connectPush(activity, store, quickVapid) }.onFailure {
+            store.pushProblem = "Couldn't register for alerts: ${it.message ?: it.javaClass.simpleName}"
+        }
+        onPaired()
+    }
+
+    fun startQuick() {
+        scope.launch {
+            busy = true
+            error = null
+            try {
+                val api = Api(server)
+                val (name, vapid) = api.info()
+                quickName = name
+                quickVapid = vapid
+                quick = api.startQuickPair()
+            } catch (e: Exception) {
+                error = e.message ?: "Could not start pairing"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(quick) {
+        val request = quick ?: return@LaunchedEffect
+        val target = server
+        while (quick == request) {
+            delay(2_000)
+            try {
+                val (status, token) = Api(target).pollQuickPair(request.secret)
+                if (status == "expired") {
+                    quick = null
+                    error = "Pairing expired. Get a new code."
+                } else if (status == "approved" && token != null) {
+                    finishPair(target, token)
+                    quick = null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Retry transient network errors until the request expires.
+                if ((parse(request.expiresAt)?.toEpochMilli() ?: 0) <= System.currentTimeMillis()) {
+                    quick = null
+                    error = "Pairing expired. Get a new code."
+                }
+            }
+        }
+    }
 
     fun pair() {
         busy = true; error = null
@@ -204,6 +267,7 @@ private fun SetupScreen(activity: ComponentActivity, onPaired: () -> Unit) {
     // Ask for notifications before pairing: the monitor confirms with a push
     // right away, and Android drops it while the permission is still undecided.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { pair() }
+    val quickPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startQuick() }
     fun start() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) pair()
         else permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -212,7 +276,7 @@ private fun SetupScreen(activity: ComponentActivity, onPaired: () -> Unit) {
     Scaffold(
         bottomBar = {
             Column(Modifier.imePadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp)) {
-                Button(onClick = { start() }, enabled = ready, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Button(onClick = { start() }, enabled = ready && quick == null, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Text("Pair monitor")
                 }
@@ -234,14 +298,26 @@ private fun SetupScreen(activity: ComponentActivity, onPaired: () -> Unit) {
                 Modifier.padding(top = 8.dp, bottom = 32.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedTextField(
-                value = server, onValueChange = { server = it.trim() }, label = { Text("Monitor address") },
+                value = server, onValueChange = { server = it.trim(); quick = null }, label = { Text("Monitor address") },
+                enabled = !busy && quick == null,
                 placeholder = { Text("https://monitor.example.com") }, shape = RoundedCornerShape(12.dp),
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
             )
+            if (quick == null) {
+                TextButton(onClick = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) startQuick()
+                    else quickPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }, enabled = !busy && secure && server.length > 9) { Text("Get a Quick Connect code") }
+            } else {
+                Text("On a paired device, open the status page and approve this code:", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium)
+                Text(quick?.code.orEmpty(), Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.headlineMedium)
+                Text("Waiting for approval. The code expires in five minutes.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { quick = null }) { Text("Cancel") }
+            }
             Spacer(Modifier.height(16.dp))
             OutlinedTextField(
-                value = code, onValueChange = { code = it.uppercase().take(12) }, label = { Text("Pairing code") },
+                value = code, onValueChange = { code = it.uppercase().take(128) }, label = { Text("Recovery code") },
                 placeholder = { Text("ABCD-2345") }, shape = RoundedCornerShape(12.dp),
                 supportingText = { Text("A one-time code from your monitor.") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
