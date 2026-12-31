@@ -1,7 +1,7 @@
 # Superscan
 
 An Android app for a small uptime monitor: it shows the monitor's checks and
-incident history, and turns its alerts into notifications through
+incident and notification history, and turns its alerts into notifications through
 [UnifiedPush](https://unifiedpush.org), so it needs no Google services and
 keeps no connection of its own open (your distributor, such as Sunup or ntfy,
 does that).
@@ -21,7 +21,8 @@ activated tower.
   the login, mail, and the monitor. Groups stay folded while all is well
   ("14 of 14 up") and open when something needs attention. Each check shows
   its response time, uptime, and 30 daily history bars. Tap a check for
-  details and its incidents. Recent incidents appear when there are any.
+  details and its incidents. Recent incidents and notification history appear
+  on the home screen.
   It refreshes every 30 seconds while open, and on pull.
 - **Incidents:** ongoing and resolved, each with its affected checks and a
   timeline from the first failure to the recovery.
@@ -52,6 +53,9 @@ HTTPS. All but the first two take `Authorization: Bearer <device token>`.
 
 Push payloads are JSON: `{"title", "body", "incident", "kind"}`, where `kind`
 is `down`, `up` or `info` and `incident` is a number or `null`.
+The optional `notifications` array in `/api/status` contains up to 100 recent
+entries with `id`, `at`, `title`, `body`, `kind` and nullable `incident`. Older
+monitors may omit it.
 
 ## Building
 
